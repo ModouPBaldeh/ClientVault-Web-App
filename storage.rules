@@ -1,0 +1,23 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Default deny all paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Per-user private file storage: users/{userId}/files/{fileId}/{fileName}
+    match /users/{userId}/files/{fileId}/{fileName} {
+      allow read: if request.auth != null
+        && request.auth.uid == userId;
+
+      allow create: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size <= 25 * 1024 * 1024;
+
+      allow delete: if request.auth != null
+        && request.auth.uid == userId;
+    }
+  }
+}

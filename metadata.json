@@ -1,0 +1,6 @@
+{
+  "name": "ClientVault",
+  "description": "A secure client file portal where freelancers, designers, and their clients can upload, organize, preview, and manage project files.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

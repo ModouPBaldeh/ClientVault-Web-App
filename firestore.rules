@@ -1,0 +1,406 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net — default deny all paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Hardened Global Primitives
+    // -------------------------------------------------------------------------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.uid == 'KSNPzKFNJHV7v2qwbHKM3JGMBDg1';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isNotRevoked(userId) {
+      return !exists(/databases/$(database)/documents/revokedUsers/$(userId));
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // -------------------------------------------------------------------------
+    // Validation Blueprints (Synchronized with firebase-blueprint.json)
+    // Note: Bracket notation data['size'] is required because .size() is a
+    // built-in rules.Map method in Firestore Security Rules CEL.
+    // -------------------------------------------------------------------------
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'email',
+          'companyName',
+          'accountType',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'companyName',
+          'accountType',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data['uid'])
+        && data['uid'] == request.auth.uid
+        && data['displayName'] is string && data['displayName'].size() >= 1 && data['displayName'].size() <= 100
+        && data['email'] is string && data['email'].size() >= 3 && data['email'].size() <= 254
+        && data['companyName'] is string && data['companyName'].size() <= 120
+        && data['accountType'] is string && data['accountType'].size() <= 20 && data['accountType'] in ['freelancer', 'client']
+        && data['createdAt'] is timestamp
+        && data['updatedAt'] is timestamp;
+    }
+
+    function isValidRevokedUser(data) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'reason',
+          'revokedBy',
+          'revokedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'email',
+          'reason',
+          'revokedBy',
+          'revokedAt'
+        ])
+        && isValidId(data['uid'])
+        && data['email'] is string && data['email'].size() <= 254
+        && data['reason'] is string && data['reason'].size() <= 300
+        && isValidId(data['revokedBy'])
+        && data['revokedBy'] == request.auth.uid
+        && data['revokedAt'] is timestamp;
+    }
+
+    function isValidVaultFolder(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'createdAt'
+        ])
+        && isValidId(data['ownerId'])
+        && data['ownerId'] == request.auth.uid
+        && data['name'] is string && data['name'].size() >= 1 && data['name'].size() <= 64
+        && data['createdAt'] is timestamp;
+    }
+
+    function isValidVaultFile(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'size',
+          'mimeType',
+          'folder',
+          'notes',
+          'chunkCount',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'size',
+          'mimeType',
+          'folder',
+          'notes',
+          'chunkCount',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data['ownerId'])
+        && data['ownerId'] == request.auth.uid
+        && data['name'] is string && data['name'].size() >= 1 && data['name'].size() <= 255
+        && data['size'] is number && data['size'] >= 0 && data['size'] <= 15728640
+        && data['mimeType'] is string && data['mimeType'].size() >= 1 && data['mimeType'].size() <= 128
+        && data['folder'] is string && data['folder'].size() >= 1 && data['folder'].size() <= 64
+        && data['notes'] is string && data['notes'].size() <= 500
+        && data['chunkCount'] is number && data['chunkCount'] >= 0 && data['chunkCount'] <= 40
+        && data['status'] is string && data['status'].size() <= 20 && data['status'] in ['uploading', 'ready']
+        && data['createdAt'] is timestamp
+        && data['updatedAt'] is timestamp;
+    }
+
+    function isValidFileChunk(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'fileId',
+          'index',
+          'data',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'fileId',
+          'index',
+          'data',
+          'createdAt'
+        ])
+        && isValidId(data['ownerId'])
+        && data['ownerId'] == request.auth.uid
+        && isValidId(data['fileId'])
+        && data['index'] is number && data['index'] >= 0 && data['index'] <= 39
+        && data['data'] is string && data['data'].size() >= 1 && data['data'].size() <= 700000
+        && data['createdAt'] is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /revokedUsers/{userId}
+    // Admin-managed compliance revocation registry
+    // -------------------------------------------------------------------------
+
+    match /revokedUsers/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(userId)
+        && userId != request.auth.uid
+        && isValidRevokedUser(incoming())
+        && incoming()['uid'] == userId
+        && incoming()['revokedAt'] == request.time;
+
+      allow update: if false;
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /users/{userId}
+    // PII isolated to Authenticated Owner; Admin can read & delete non-admin accounts
+    // -------------------------------------------------------------------------
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming()['uid'] == userId
+        && incoming()['email'] == request.auth.token.email
+        && incoming()['createdAt'] == request.time
+        && incoming()['updatedAt'] == request.time
+        && isNotRevoked(userId);
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming()['uid'] == existing()['uid']
+        && incoming()['email'] == existing()['email']
+        && incoming()['createdAt'] == existing()['createdAt']
+        && incoming()['updatedAt'] == request.time
+        && isNotRevoked(userId)
+        && (
+          // Action: Update Profile Details
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'companyName', 'accountType', 'updatedAt'])
+        );
+
+      allow delete: if isAdmin()
+        && isValidId(userId)
+        && userId != request.auth.uid;
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /users/{userId}/folders/{folderId}
+      // -----------------------------------------------------------------------
+
+      match /folders/{folderId} {
+        allow get: if isValidId(userId)
+          && isValidId(folderId)
+          && (
+            isAdmin() ||
+            (
+              isOwner(userId)
+              && existing()['ownerId'] == request.auth.uid
+              && exists(/databases/$(database)/documents/users/$(userId))
+            )
+          );
+
+        allow list: if isValidId(userId)
+          && (
+            isAdmin() ||
+            (isOwner(userId) && resource.data.ownerId == request.auth.uid)
+          );
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(folderId)
+          && isValidVaultFolder(incoming())
+          && incoming()['ownerId'] == userId
+          && incoming()['createdAt'] == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+
+        allow delete: if isValidId(userId)
+          && isValidId(folderId)
+          && (
+            isAdmin() ||
+            (
+              isOwner(userId)
+              && existing()['ownerId'] == request.auth.uid
+              && exists(/databases/$(database)/documents/users/$(userId))
+            )
+          );
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: /users/{userId}/files/{fileId}
+      // -----------------------------------------------------------------------
+
+      match /files/{fileId} {
+        allow get: if isValidId(userId)
+          && isValidId(fileId)
+          && (
+            isAdmin() ||
+            (
+              isOwner(userId)
+              && existing()['ownerId'] == request.auth.uid
+              && exists(/databases/$(database)/documents/users/$(userId))
+            )
+          );
+
+        allow list: if isValidId(userId)
+          && (
+            isAdmin() ||
+            (isOwner(userId) && resource.data.ownerId == request.auth.uid)
+          );
+
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(fileId)
+          && isValidVaultFile(incoming())
+          && incoming()['ownerId'] == userId
+          && (
+            (incoming()['status'] == 'uploading' && incoming()['chunkCount'] > 0) ||
+            (incoming()['status'] == 'ready' && incoming()['chunkCount'] == 0)
+          )
+          && incoming()['createdAt'] == request.time
+          && incoming()['updatedAt'] == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(fileId)
+          && isValidVaultFile(incoming())
+          && existing()['ownerId'] == request.auth.uid
+          && incoming()['ownerId'] == existing()['ownerId']
+          && incoming()['size'] == existing()['size']
+          && incoming()['mimeType'] == existing()['mimeType']
+          && incoming()['chunkCount'] == existing()['chunkCount']
+          && incoming()['createdAt'] == existing()['createdAt']
+          && incoming()['updatedAt'] == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            // Action: Finalize Upload (one-way transition uploading -> ready)
+            (
+              existing()['status'] == 'uploading'
+              && incoming()['status'] == 'ready'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            ) ||
+            // Action: Update File Metadata (only when ready; status remains locked at ready)
+            (
+              existing()['status'] == 'ready'
+              && incoming()['status'] == 'ready'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'folder', 'notes', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(userId)
+          && isValidId(fileId)
+          && (
+            isAdmin() ||
+            (
+              isOwner(userId)
+              && existing()['ownerId'] == request.auth.uid
+              && exists(/databases/$(database)/documents/users/$(userId))
+            )
+          );
+
+        // ---------------------------------------------------------------------
+        // Subcollection: /users/{userId}/files/{fileId}/chunks/{chunkId}
+        // ---------------------------------------------------------------------
+
+        match /chunks/{chunkId} {
+          allow get: if isValidId(userId)
+            && isValidId(fileId)
+            && isValidId(chunkId)
+            && (
+              isAdmin() ||
+              (
+                isOwner(userId)
+                && existing()['ownerId'] == request.auth.uid
+                && existing()['fileId'] == fileId
+                && exists(/databases/$(database)/documents/users/$(userId)/files/$(fileId))
+              )
+            );
+
+          allow list: if isValidId(userId)
+            && isValidId(fileId)
+            && (
+              isAdmin() ||
+              (isOwner(userId) && resource.data.ownerId == request.auth.uid)
+            );
+
+          allow create: if isOwner(userId)
+            && isValidId(userId)
+            && isValidId(fileId)
+            && isValidId(chunkId)
+            && isValidFileChunk(incoming())
+            && incoming()['ownerId'] == userId
+            && incoming()['fileId'] == fileId
+            && incoming()['createdAt'] == request.time
+            && get(/databases/$(database)/documents/users/$(userId)/files/$(fileId)).data['ownerId'] == request.auth.uid
+            && get(/databases/$(database)/documents/users/$(userId)/files/$(fileId)).data['status'] == 'uploading';
+
+          allow update: if false;
+
+          allow delete: if isValidId(userId)
+            && isValidId(fileId)
+            && isValidId(chunkId)
+            && (
+              isAdmin() ||
+              (
+                isOwner(userId)
+                && existing()['ownerId'] == request.auth.uid
+                && existing()['fileId'] == fileId
+                && exists(/databases/$(database)/documents/users/$(userId)/files/$(fileId))
+              )
+            );
+        }
+      }
+    }
+  }
+}

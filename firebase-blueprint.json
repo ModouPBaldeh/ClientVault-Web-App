@@ -1,0 +1,270 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private account profile and workspace details belonging to a single ClientVault user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the account owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Friendly display name for the user.",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address.",
+          "minLength": 3,
+          "maxLength": 254
+        },
+        "companyName": {
+          "type": "string",
+          "description": "Optional studio, business, or client organization name.",
+          "maxLength": 120
+        },
+        "accountType": {
+          "type": "string",
+          "description": "Workspace label indicating whether the user uses ClientVault as a freelancer/designer or client.",
+          "enum": ["freelancer", "client"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account profile was last updated."
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "companyName",
+        "accountType",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VaultFile": {
+      "title": "VaultFile",
+      "description": "Metadata record for a file uploaded by a ClientVault user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the user who owns this file.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Original or renamed filename.",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "size": {
+          "type": "number",
+          "description": "File size in bytes (0 to 15728640 bytes / 15 MB)."
+        },
+        "mimeType": {
+          "type": "string",
+          "description": "Detected MIME type of the uploaded file.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "folder": {
+          "type": "string",
+          "description": "Project folder category for organizing files.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional client or designer note attached to the file.",
+          "maxLength": 500
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Total number of base64 binary chunks stored in the chunks subcollection."
+        },
+        "status": {
+          "type": "string",
+          "description": "Lifecycle state of the file upload.",
+          "enum": ["uploading", "ready"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the file upload started."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the file record was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "size",
+        "mimeType",
+        "folder",
+        "notes",
+        "chunkCount",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FileChunk": {
+      "title": "FileChunk",
+      "description": "Immutable base64-encoded binary slice of an uploaded file.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the file owner.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fileId": {
+          "type": "string",
+          "description": "Parent VaultFile document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "index": {
+          "type": "number",
+          "description": "Zero-based sequential index of this chunk."
+        },
+        "data": {
+          "type": "string",
+          "description": "Base64-encoded slice of the file payload (up to 700,000 characters).",
+          "minLength": 1,
+          "maxLength": 700000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this chunk was written."
+        }
+      },
+      "required": [
+        "ownerId",
+        "fileId",
+        "index",
+        "data",
+        "createdAt"
+      ]
+    },
+    "VaultFolder": {
+      "title": "VaultFolder",
+      "description": "Custom project folder created by a ClientVault user to organize files.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the user who owns this folder.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the custom folder.",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the folder was created."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "createdAt"
+      ]
+    },
+    "RevokedUser": {
+      "title": "RevokedUser",
+      "description": "Record created by the admin when removing a non-compliant user account, preventing profile recreation.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the removed user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "email": {
+          "type": "string",
+          "description": "Email address of the removed user.",
+          "maxLength": 254
+        },
+        "reason": {
+          "type": "string",
+          "description": "Optional compliance reason recorded by the admin.",
+          "maxLength": 300
+        },
+        "revokedBy": {
+          "type": "string",
+          "description": "Admin UID who removed the account.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$"
+        },
+        "revokedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the account was removed."
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "reason",
+        "revokedBy",
+        "revokedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles, isolated to the owning user; readable and deletable by the configured admin UID."
+    },
+    "/users/{userId}/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/VaultFolder" },
+      "description": "Custom project folders created by the owning user; readable and deletable by the owner or the configured admin UID."
+    },
+    "/users/{userId}/files/{fileId}": {
+      "schema": { "$ref": "#/entities/VaultFile" },
+      "description": "User-owned file metadata records stored beneath the owning user profile; readable and deletable by the owner or the configured admin UID."
+    },
+    "/users/{userId}/files/{fileId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/FileChunk" },
+      "description": "Immutable binary chunks belonging to a specific VaultFile document; readable and deletable by the owner or the configured admin UID."
+    },
+    "/revokedUsers/{userId}": {
+      "schema": { "$ref": "#/entities/RevokedUser" },
+      "description": "Admin-managed compliance revocation records blocking removed users from re-entering ClientVault."
+    }
+  }
+}
